@@ -24,8 +24,24 @@ const ENTRY = "Video doorbell, 2026: a button beside the front door that filmed 
 if (ENTRY.length < 1 || ENTRY.length > 280 || !ENTRY.trim() || ENTRY.includes('\n')) {
   throw new Error(`entry is ${ENTRY.length} characters, cap is 280`);
 }
+// The leaderboard's Size column and the exact-tie rule rank by bytes,
+// not characters, so guard the byte size too before anything is written.
+if (Buffer.byteLength(ENTRY, 'utf8') > 280) {
+  throw new Error(`entry is ${Buffer.byteLength(ENTRY, 'utf8')} bytes, cap is 280`);
+}
+// Printable ASCII only (0x20–0x7E): with this guard, bytes always equal
+// characters, so the byte cap above and the character cap can never drift.
+if (/[^\x20-\x7E]/.test(ENTRY)) {
+  throw new Error('entry must contain printable ASCII characters only (0x20-0x7E)');
+}
 if (!ENTRY.endsWith('.') || (ENTRY.match(/\./g) ?? []).length !== 1 || /[!?]/.test(ENTRY)) {
   throw new Error('entry must be exactly one sentence ending in a single full stop');
+}
+
+// Confirm there are no hidden control characters BEFORE writing: a bad
+// entry must never reach the disk, even if the program throws afterwards.
+if (/[\u0000-\u001f\u007f]/.test(ENTRY)) {
+  throw new Error('entry contains hidden control characters');
 }
 
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
@@ -35,14 +51,10 @@ writeFileSync(target, ENTRY, 'utf8');
 
 // Verify the write round-trips byte for byte: what the grader reads
 // must be exactly the entry above, with nothing appended or lost. Also
-// confirm there are no hidden control characters and report the byte
-// size, since the leaderboard's Size column and the exact-tie rule both
-// rank by bytes, not characters.
+// report the byte size, since the leaderboard's Size column and the
+// exact-tie rule both rank by bytes, not characters.
 const written = readFileSync(target);
 if (written.toString('utf8') !== ENTRY) {
   throw new Error('entry.txt does not match ENTRY after writing');
-}
-if (/[\u0000-\u001f\u007f]/.test(ENTRY)) {
-  throw new Error('entry contains hidden control characters');
 }
 console.log(`wrote entry.txt: ${ENTRY.length} chars, ${written.length} bytes, sha256 ${createHash('sha256').update(ENTRY, 'utf8').digest('hex')}`);
